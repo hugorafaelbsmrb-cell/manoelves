@@ -455,18 +455,37 @@ function Field({
   );
 }
 
-const HOURS_GRID = Array.from({ length: 12 }, (_, i) => `${9 + i}:00`);
+// Grade de 30 em 30 minutos: 09:00, 09:30, ..., 20:30.
+const SLOT_MINUTES = 30;
+const GRID_START_MIN = 9 * 60;
+const GRID_END_MIN = 21 * 60;
+
+function timeToMinutes(t: string): number {
+  const [h, m] = t.split(":").map(Number);
+  return h * 60 + (m || 0);
+}
+
+function minutesToTime(total: number): string {
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}
+
+const HOURS_GRID = Array.from({ length: (GRID_END_MIN - GRID_START_MIN) / SLOT_MINUTES }, (_, i) =>
+  minutesToTime(GRID_START_MIN + i * SLOT_MINUTES),
+);
 
 function hoursToBlocks(active: string[]): { start_time: string; end_time: string }[] {
-  const sorted = [...active].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  const sorted = [...active].sort((a, b) => timeToMinutes(a) - timeToMinutes(b));
   const blocks: { start_time: string; end_time: string }[] = [];
   for (const h of sorted) {
-    const n = parseInt(h, 10);
+    const start = timeToMinutes(h);
     const last = blocks[blocks.length - 1];
-    if (last && parseInt(last.end_time, 10) === n) {
-      last.end_time = `${n + 1}:00`;
+    if (last && timeToMinutes(last.end_time) === start) {
+      last.end_time = minutesToTime(start + SLOT_MINUTES);
     } else {
-      blocks.push({ start_time: h, end_time: `${n + 1}:00` });
+      blocks.push({
+        start_time: minutesToTime(start),
+        end_time: minutesToTime(start + SLOT_MINUTES),
+      });
     }
   }
   return blocks;
@@ -478,9 +497,9 @@ function blocksToActiveHours(
   const byWd = new Map<number, Set<string>>();
   for (const b of blocks) {
     if (!byWd.has(b.weekday)) byWd.set(b.weekday, new Set());
-    const [sh] = b.start_time.split(":").map(Number);
-    const [eh] = b.end_time.split(":").map(Number);
-    for (let h = sh; h < eh; h++) byWd.get(b.weekday)!.add(`${h}:00`);
+    const start = timeToMinutes(b.start_time);
+    const end = timeToMinutes(b.end_time);
+    for (let t = start; t < end; t += SLOT_MINUTES) byWd.get(b.weekday)!.add(minutesToTime(t));
   }
   const out = new Map<number, string[]>();
   for (const [wd, set] of byWd) out.set(wd, [...set]);
@@ -525,8 +544,8 @@ function HourAvailabilitySection({
     <section className="rounded-xl border border-border bg-card p-5">
       <h2 className="font-display text-xl tracking-wide">Horários de atendimento</h2>
       <p className="text-xs text-muted-foreground">
-        De hora em hora, das 09h às 20h. Barbeiro novo começa com tudo livre — toque numa hora para
-        bloquear (cinza) ou liberar de novo. Salvo automaticamente.
+        De 30 em 30 minutos, das 09h às 20h30. Barbeiro novo começa com tudo livre — toque num
+        horário para bloquear (cinza) ou liberar de novo. Salvo automaticamente.
       </p>
       <div className="mt-3 space-y-3">
         {WEEKDAYS.map((label, wd) => (
@@ -536,7 +555,7 @@ function HourAvailabilitySection({
               <span className="text-xs text-muted-foreground">
                 {savingWd === wd
                   ? "Salvando..."
-                  : `${(local[wd] ?? HOURS_GRID).length} de 12 horas livres`}
+                  : `${(local[wd] ?? HOURS_GRID).length} de ${HOURS_GRID.length} horários livres`}
               </span>
             </div>
             <div className="flex flex-wrap gap-1.5">

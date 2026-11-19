@@ -178,9 +178,9 @@ function BookingPage() {
     const weekday = selectedDate.getDay();
     const windows = workingHours.filter((w) => w.weekday === weekday);
     if (windows.length === 0) return [];
-    // Horários exibidos de hora em hora (09:00, 10:00, ...), coerente com a
-    // grade de disponibilidade configurada no perfil do barbeiro.
-    const stepMin = 60;
+    // Horários exibidos de 30 em 30 minutos (09:00, 09:30, 10:00, ...),
+    // coerente com a grade de disponibilidade configurada no perfil do barbeiro.
+    const stepMin = 30;
     const totalMin = selection.totalMinutes + (buffer ?? 10);
     const result: Date[] = [];
     for (const w of windows) {

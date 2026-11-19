@@ -33,9 +33,7 @@ async function getConfig() {
   const token = data?.wapi_token?.trim();
   const instanceId = data?.wapi_instance_id?.trim();
   if (!token || !instanceId) {
-    throw new Error(
-      "W-API não configurada. Adicione Token e Instance ID em Configurações.",
-    );
+    throw new Error("W-API não configurada. Adicione Token e Instance ID em Configurações.");
   }
   return { token, instanceId };
 }
@@ -97,7 +95,11 @@ export async function wapiSendText(
 ): Promise<WapiSendResponse> {
   return wapi<WapiSendResponse>("/v1/message/send-text", {
     method: "POST",
-    body: { phone, message, ...(clampDelay(delayMessage) ? { delayMessage: clampDelay(delayMessage) } : {}) },
+    body: {
+      phone,
+      message,
+      ...(clampDelay(delayMessage) ? { delayMessage: clampDelay(delayMessage) } : {}),
+    },
   });
 }
 
@@ -175,9 +177,7 @@ export async function wapiQrCodeBase64(): Promise<string> {
     "/v1/instance/qr-code?image=disable",
   );
   if (!res?.qrcode) {
-    throw new Error(
-      "W-API não retornou QR code. A instância já pode estar conectada.",
-    );
+    throw new Error("W-API não retornou QR code. A instância já pode estar conectada.");
   }
   return res.qrcode;
 }
@@ -198,10 +198,79 @@ export const wapiQr = createServerFn({ method: "GET" })
 
 // ============================================================
 // Confirmação de agendamento.
-// Public — chamado pelo fluxo de agendamento (cliente não autenticado).
-// Exige o token do cliente (OTP verificado) e confere se o telefone do
-// agendamento bate com o telefone do token — evita envio abusivo de WhatsApp.
+// - sendBookingConfirmation: público (fluxo de agendamento). Exige o token
+//   do cliente (OTP verificado) e confere se o telefone do agendamento bate
+//   com o telefone do token — evita envio abusivo de WhatsApp.
+// - sendStaffBookingConfirmation: painel (dono/barbeiro), sem OTP.
 // ============================================================
+type ConfirmationAppointment = {
+  id: string;
+  client_name: string | null;
+  client_whatsapp: string | null;
+  start_at: string;
+  barber_id: string;
+};
+
+async function sendAppointmentConfirmation(
+  appt: ConfirmationAppointment,
+): Promise<{ ok: boolean; skipped?: string }> {
+  if (!appt.client_whatsapp) return { ok: false, skipped: "sem telefone" };
+
+  const { data: barber } = await supabaseAdmin
+    .from("profiles")
+    .select("full_name")
+    .eq("id", appt.barber_id)
+    .maybeSingle();
+  const { data: shop } = await supabaseAdmin
+    .from("barbershop")
+    .select("name")
+    .limit(1)
+    .maybeSingle();
+
+  const when = new Date(appt.start_at);
+  const dia = when.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+  const hora = when.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const firstName = (appt.client_name ?? "").split(" ")[0] || "tudo bem";
+  const barberName = barber?.full_name ?? "nosso barbeiro";
+  const shopName = shop?.name ?? "a barbearia";
+  const text =
+    `Olá, ${firstName}! 👋\n` +
+    `Seja bem-vindo(a) à ${shopName}.\n\n` +
+    `Seu horário com *${barberName}* está confirmado para *${dia}* às *${hora}*.\n\n` +
+    `Qualquer imprevisto, é só responder esta mensagem. Até breve! ✂️`;
+
+  const number = normalizeWapiNumber(appt.client_whatsapp);
+  try {
+    await wapiSendText(number, text);
+  } catch (e) {
+    // log mesmo em falha p/ rastreio
+    await supabaseAdmin.from("messages_log").insert({
+      kind: "confirmation",
+      to_phone: number,
+      to_name: appt.client_name,
+      appointment_id: appt.id,
+      payload: `[ERRO] ${e instanceof Error ? e.message : String(e)} :: ${text}`,
+    });
+    throw e;
+  }
+
+  await supabaseAdmin.from("messages_log").insert({
+    kind: "confirmation",
+    to_phone: number,
+    to_name: appt.client_name,
+    appointment_id: appt.id,
+    payload: text,
+  });
+  return { ok: true };
+}
+
 const sendBookingConfirmationSchema = z.object({
   appointmentId: z.string().uuid(),
   token: z.string().min(10),
@@ -212,76 +281,64 @@ export const sendBookingConfirmation = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean; skipped?: string }> => {
     const { data: appt, error } = await supabaseAdmin
       .from("appointments")
-      .select("id, client_name, client_whatsapp, start_at, barber_id, status")
+      .select("id, client_name, client_whatsapp, start_at, barber_id")
       .eq("id", data.appointmentId)
       .maybeSingle();
     if (error) throw new Error(error.message);
     if (!appt) throw new Error("Agendamento não encontrado");
-    if (!appt.client_whatsapp) return { ok: false, skipped: "sem telefone" };
 
     // Token do cliente precisa bater com o WhatsApp do agendamento.
     try {
       const { phone } = verifyToken(data.token);
-      if (normalizePhone(phone) !== normalizePhone(appt.client_whatsapp)) {
+      if (normalizePhone(phone) !== normalizePhone(appt.client_whatsapp ?? "")) {
         return { ok: false, skipped: "token não corresponde" };
       }
     } catch {
       return { ok: false, skipped: "token inválido" };
     }
 
-    const { data: barber } = await supabaseAdmin
-      .from("profiles")
-      .select("full_name")
-      .eq("id", appt.barber_id)
-      .maybeSingle();
-    const { data: shop } = await supabaseAdmin
-      .from("barbershop")
-      .select("name")
-      .limit(1)
-      .maybeSingle();
+    return sendAppointmentConfirmation(appt);
+  });
 
-    const when = new Date(appt.start_at);
-    const dia = when.toLocaleDateString("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-    const hora = when.toLocaleTimeString("pt-BR", {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const firstName = (appt.client_name ?? "").split(" ")[0] || "tudo bem";
-    const barberName = barber?.full_name ?? "nosso barbeiro";
-    const shopName = shop?.name ?? "a barbearia";
-    const text =
-      `Olá, ${firstName}! 👋\n` +
-      `Seja bem-vindo(a) à ${shopName}.\n\n` +
-      `Seu horário com *${barberName}* está confirmado para *${dia}* às *${hora}*.\n\n` +
-      `Qualquer imprevisto, é só responder esta mensagem. Até breve! ✂️`;
+// Painel: o dono ou o próprio barbeiro podem confirmar o horário pelo
+// WhatsApp depois de criar o agendamento manualmente.
+export const sendStaffBookingConfirmation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ appointmentId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }): Promise<{ ok: boolean; skipped?: string }> => {
+    const { data: appt, error } = await supabaseAdmin
+      .from("appointments")
+      .select("id, client_name, client_whatsapp, start_at, barber_id")
+      .eq("id", data.appointmentId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!appt) throw new Error("Agendamento não encontrado");
 
-    const number = normalizeWapiNumber(appt.client_whatsapp);
-    try {
-      await wapiSendText(number, text);
-    } catch (e) {
-      // log mesmo em falha p/ rastreio
-      await supabaseAdmin.from("messages_log").insert({
-        kind: "confirmation",
-        to_phone: number,
-        to_name: appt.client_name,
-        appointment_id: appt.id,
-        payload: `[ERRO] ${e instanceof Error ? e.message : String(e)} :: ${text}`,
-      });
-      throw e;
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId);
+    const isOwner = (roles ?? []).some((r) => r.role === "owner");
+    if (!isOwner && appt.barber_id !== context.userId) {
+      throw new Error("Sem permissão para notificar este agendamento.");
     }
 
-    await supabaseAdmin.from("messages_log").insert({
-      kind: "confirmation",
-      to_phone: number,
-      to_name: appt.client_name,
-      appointment_id: appt.id,
-      payload: text,
-    });
-    return { ok: true };
+    return sendAppointmentConfirmation(appt);
+  });
+
+// Status da integração — usado pelo wizard para avisar (e desmarcar o envio)
+// quando a W-API ainda não está configurada.
+export const getWapiConfigStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async (): Promise<{ configured: boolean }> => {
+    const { data } = await supabaseAdmin
+      .from("integration_settings")
+      .select("wapi_token, wapi_instance_id")
+      .limit(1)
+      .maybeSingle<WapiSettings>();
+    return {
+      configured: Boolean(data?.wapi_token?.trim() && data?.wapi_instance_id?.trim()),
+    };
   });
 
 // ============================================================
@@ -304,9 +361,7 @@ export const sendOrderPixWhatsApp = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<{ ok: boolean; skipped?: string }> => {
     const { data: order, error } = await supabaseAdmin
       .from("orders")
-      .select(
-        "id, client_name, client_whatsapp, total_cents, invoice_number, pix_code",
-      )
+      .select("id, client_name, client_whatsapp, total_cents, invoice_number, pix_code")
       .eq("id", data.orderId)
       .maybeSingle();
     if (error) throw new Error(error.message);
@@ -394,11 +449,7 @@ export const sendSubscriptionLinksWhatsApp = createServerFn({ method: "POST" })
       `Sua assinatura *${sub.plan_name}* na ${shopName} está pronta!\n\n` +
       `Valor: *${valor}/mês*\n\n` +
       `Toque no botão abaixo para assinar com cartão, ou use o PIX do 1º mês.`;
-    const pixText =
-      `📱 *Pix do 1º mês (copia e cola):*\n` +
-      "```" +
-      `\n${data.pixCode}\n` +
-      "```";
+    const pixText = `📱 *Pix do 1º mês (copia e cola):*\n` + "```" + `\n${data.pixCode}\n` + "```";
 
     const number = normalizeWapiNumber(sub.client_whatsapp);
 

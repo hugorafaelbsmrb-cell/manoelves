@@ -18,8 +18,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ClientCombobox, type ClientPick } from "@/components/client-combobox";
+import { Switch } from "@/components/ui/switch";
 import { upsertClient } from "@/lib/clients";
-import { sendBookingConfirmation } from "@/lib/wapi.functions";
+import { getWapiConfigStatus, sendStaffBookingConfirmation } from "@/lib/wapi.functions";
 
 type Step = "barber" | "service" | "datetime" | "client";
 
@@ -33,7 +34,8 @@ interface SelectedService {
 export function ManualBookingWizard() {
   const { isOwner, user, loading } = useAuth();
   const qc = useQueryClient();
-  const sendConfirmationFn = useServerFn(sendBookingConfirmation);
+  const sendConfirmationFn = useServerFn(sendStaffBookingConfirmation);
+  const getWapiStatusFn = useServerFn(getWapiConfigStatus);
   const [open, setOpen] = useState(false);
   // Passo/barbeiro iniciais NÃO podem usar isOwner/user do primeiro render:
   // o useAuth carrega roles assíncronas e, ao remontar (sair e voltar para a
@@ -47,6 +49,9 @@ export function ManualBookingWizard() {
   const [slot, setSlot] = useState<Date | null>(null);
   const [client, setClient] = useState<ClientPick>({ name: "", phone: "" });
   const [submitting, setSubmitting] = useState(false);
+  // Envio da confirmação no WhatsApp é opcional: desmarcado, o agendamento é
+  // criado sem falar com o cliente (útil quando a W-API não está configurada).
+  const [notifyClient, setNotifyClient] = useState(true);
 
   const totalMinutes = useMemo(
     () => selected.reduce((s, x) => s + x.duration_minutes, 0),
@@ -61,6 +66,7 @@ export function ManualBookingWizard() {
     setDate(startOfDay(new Date()));
     setSlot(null);
     setClient({ name: "", phone: "" });
+    setNotifyClient(true);
   }
 
   // Inicializa passo/barbeiro apenas quando as roles terminam de carregar.
@@ -75,6 +81,22 @@ export function ManualBookingWizard() {
     if (!open) reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+
+  // Consulta a configuração da W-API ao abrir: sem token/instância o envio
+  // falharia, então o switch começa desligado e bloqueado.
+  const { data: wapiStatus } = useQuery({
+    queryKey: ["wapi-config-status"],
+    enabled: open,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: () => getWapiStatusFn(),
+  });
+  const wapiConfigured = wapiStatus?.configured !== false;
+
+  useEffect(() => {
+    if (!open) return;
+    if (wapiStatus?.configured === false) setNotifyClient(false);
+  }, [open, wapiStatus]);
 
   const { data: barbers } = useQuery({
     queryKey: ["wizard-barbers"],
@@ -163,9 +185,9 @@ export function ManualBookingWizard() {
     const weekday = date.getDay();
     const windows = workingHours.filter((w) => w.weekday === weekday);
     if (windows.length === 0) return [];
-    // Horários de hora em hora, coerente com a grade de disponibilidade
+    // Horários de 30 em 30 minutos, coerente com a grade de disponibilidade
     // do perfil do barbeiro e com a página pública de agendamento.
-    const stepMin = 60;
+    const stepMin = 30;
     const totalMin = totalMinutes + (buffer ?? 10);
     const now = new Date();
     const out: Date[] = [];
@@ -234,13 +256,26 @@ export function ManualBookingWizard() {
           duration_minutes: s.duration_minutes,
         })),
       );
-      // Notifica o cliente no WhatsApp
-      try {
-        await sendConfirmationFn({ data: { appointmentId: appt.id } });
-      } catch (e) {
-        console.warn("Falha ao enviar WhatsApp:", e);
+      // Notifica o cliente no WhatsApp apenas se o operador quiser.
+      if (notifyClient && wapiConfigured) {
+        try {
+          const r = await sendConfirmationFn({ data: { appointmentId: appt.id } });
+          if (r.skipped) {
+            toast.success("Agendamento criado, mas a confirmação não foi enviada.", {
+              description: r.skipped,
+            });
+          } else {
+            toast.success("Agendamento criado e cliente notificado no WhatsApp!");
+          }
+        } catch (e) {
+          // O agendamento já está salvo: avisa da falha sem desfazer nada.
+          toast.warning("Agendamento criado, mas o WhatsApp não foi enviado.", {
+            description: e instanceof Error ? e.message : undefined,
+          });
+        }
+      } else {
+        toast.success("Agendamento criado sem notificar o cliente.");
       }
-      toast.success("Agendamento criado e cliente notificado!");
       qc.invalidateQueries({ queryKey: ["agenda-appts"] });
       qc.invalidateQueries({ queryKey: ["known-clients"] });
       setOpen(false);
@@ -447,13 +482,33 @@ export function ManualBookingWizard() {
               </p>
             </div>
             <ClientCombobox value={client} onChange={setClient} />
+            <div className="flex items-start justify-between gap-3 rounded-md border border-border bg-card p-3">
+              <div className="space-y-0.5">
+                <p className="text-sm font-medium">Notificar cliente no WhatsApp</p>
+                <p className="text-xs text-muted-foreground">
+                  {wapiStatus?.configured === false
+                    ? "W-API não configurada. O agendamento será salvo sem enviar mensagem — configure em Configurações → W-API."
+                    : "Desmarque para criar o agendamento sem enviar a confirmação ao cliente."}
+                </p>
+              </div>
+              <Switch
+                checked={notifyClient && wapiConfigured}
+                onCheckedChange={setNotifyClient}
+                disabled={!wapiConfigured}
+                aria-label="Notificar cliente no WhatsApp"
+              />
+            </div>
             <Button
               type="submit"
               className="w-full"
               disabled={submitting || !client.name || !client.phone}
             >
               <Check className="mr-2 h-4 w-4" />
-              {submitting ? "Criando..." : "Confirmar e notificar cliente"}
+              {submitting
+                ? "Criando..."
+                : notifyClient && wapiConfigured
+                  ? "Confirmar e notificar cliente"
+                  : "Confirmar sem notificar"}
             </Button>
           </form>
         )}
