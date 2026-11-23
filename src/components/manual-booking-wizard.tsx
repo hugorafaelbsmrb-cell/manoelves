@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { ClientCombobox, type ClientPick } from "@/components/client-combobox";
 import { Switch } from "@/components/ui/switch";
-import { upsertClient } from "@/lib/clients";
+import { createManualBooking } from "@/lib/booking.functions";
 import { getWapiConfigStatus, sendStaffBookingConfirmation } from "@/lib/wapi.functions";
 
 type Step = "barber" | "service" | "datetime" | "client";
@@ -36,6 +36,7 @@ export function ManualBookingWizard() {
   const qc = useQueryClient();
   const sendConfirmationFn = useServerFn(sendStaffBookingConfirmation);
   const getWapiStatusFn = useServerFn(getWapiConfigStatus);
+  const createBookingFn = useServerFn(createManualBooking);
   const [open, setOpen] = useState(false);
   // Passo/barbeiro iniciais NÃO podem usar isOwner/user do primeiro render:
   // o useAuth carrega roles assíncronas e, ao remontar (sair e voltar para a
@@ -227,35 +228,16 @@ export function ManualBookingWizard() {
     if (!barberId || selected.length === 0 || !slot || !client.name || !client.phone) return;
     setSubmitting(true);
     try {
-      const start = slot;
-      const end = addMinutes(start, totalMinutes);
-      const clientId = await upsertClient({
-        name: client.name,
-        whatsapp: client.phone,
+      // Criação validada no SERVIDOR (RLS bloqueia insert direto do browser).
+      const appt = await createBookingFn({
+        data: {
+          barberId,
+          clientName: client.name,
+          clientWhatsapp: client.phone,
+          startAt: slot.toISOString(),
+          serviceIds: selected.map((s) => s.id),
+        },
       });
-      const { data: appt, error } = await supabase
-        .from("appointments")
-        .insert({
-          barber_id: barberId,
-          client_name: client.name,
-          client_whatsapp: client.phone,
-          client_id: clientId,
-          start_at: start.toISOString(),
-          end_at: end.toISOString(),
-          status: "confirmed",
-          total_cents: totalCents,
-        })
-        .select("id")
-        .single();
-      if (error) throw error;
-      await supabase.from("appointment_items").insert(
-        selected.map((s) => ({
-          appointment_id: appt.id,
-          service_id: s.id,
-          price_cents: s.price_cents,
-          duration_minutes: s.duration_minutes,
-        })),
-      );
       // Notifica o cliente no WhatsApp apenas se o operador quiser.
       if (notifyClient && wapiConfigured) {
         try {
@@ -280,6 +262,7 @@ export function ManualBookingWizard() {
       qc.invalidateQueries({ queryKey: ["known-clients"] });
       setOpen(false);
     } catch (e) {
+      console.error("[manual-booking] falha ao criar agendamento:", e);
       toast.error(e instanceof Error ? e.message : "Erro ao criar agendamento");
     } finally {
       setSubmitting(false);

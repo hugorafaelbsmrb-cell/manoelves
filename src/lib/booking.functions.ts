@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { verifyToken } from "@/lib/client-token.server";
 import { normalizePhone } from "@/lib/phone";
@@ -57,9 +58,7 @@ export const createPublicBooking = createServerFn({ method: "POST" })
       .eq("client_whatsapp", whatsapp)
       .gte("created_at", since);
     if ((count ?? 0) >= MAX_BOOKINGS_PER_PHONE_24H) {
-      throw new Error(
-        "Limite de agendamentos atingido. Fale com a barbearia pelo WhatsApp.",
-      );
+      throw new Error("Limite de agendamentos atingido. Fale com a barbearia pelo WhatsApp.");
     }
 
     // 3) Barbeiro existe e está ativo.
@@ -166,7 +165,10 @@ export const createPublicBooking = createServerFn({ method: "POST" })
       const { data: cservices } = await supabaseAdmin
         .from("services")
         .select("id, price_cents, duration_minutes")
-        .in("id", items.map((i) => i.service_id));
+        .in(
+          "id",
+          items.map((i) => i.service_id),
+        );
       await supabaseAdmin.from("appointment_items").insert(
         (cservices ?? []).map((s) => ({
           appointment_id: appt.id,
@@ -200,6 +202,130 @@ export const createPublicBooking = createServerFn({ method: "POST" })
     }).catch((e) => console.error("[push] novo agendamento:", e));
 
     return { id: appt.id, requiresPix };
+  });
+
+// ============================================================
+// Agendamento manual (painel) — SERVER ONLY.
+// O insert direto pelo browser é bloqueado pelo RLS (a policy pública de
+// INSERT foi removida no hardening). Aqui validamos permissão, recalculamos
+// preço/duração e gravamos com service role.
+// ============================================================
+const createManualBookingSchema = z.object({
+  barberId: z.string().uuid(),
+  clientName: z.string().trim().min(2).max(120),
+  clientWhatsapp: z.string().trim().min(8).max(20),
+  startAt: z.string().datetime(),
+  serviceIds: z.array(z.string().uuid()).min(1).max(10),
+});
+
+export const createManualBooking = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => createManualBookingSchema.parse(d))
+  .handler(async ({ data, context }): Promise<{ id: string }> => {
+    const whatsapp = normalizePhone(data.clientWhatsapp);
+    const name = data.clientName.trim();
+    const start = new Date(data.startAt);
+    if (Number.isNaN(start.getTime()) || start.getTime() <= Date.now()) {
+      throw new Error("Horário inválido.");
+    }
+
+    // Dono agenda para qualquer barbeiro; barbeiro só para si mesmo.
+    const { data: roles } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", context.userId);
+    const isOwner = (roles ?? []).some((r) => r.role === "owner");
+    const isBarber = (roles ?? []).some((r) => r.role === "barber");
+    if (!isOwner && !isBarber) {
+      throw new Error("Acesso restrito à equipe.");
+    }
+    if (!isOwner && data.barberId !== context.userId) {
+      throw new Error("Sem permissão para agendar para este barbeiro.");
+    }
+
+    const { data: barber } = await supabaseAdmin
+      .from("profiles")
+      .select("id, is_active")
+      .eq("id", data.barberId)
+      .maybeSingle();
+    if (!barber || barber.is_active === false) {
+      throw new Error("Barbeiro indisponível.");
+    }
+
+    // Preço e duração recalculados no servidor (não confia no browser).
+    const { data: services } = await supabaseAdmin
+      .from("services")
+      .select("id, price_cents, duration_minutes, is_active")
+      .in("id", data.serviceIds);
+    if (!services || services.length !== data.serviceIds.length) {
+      throw new Error("Serviço indisponível.");
+    }
+    if (services.some((s) => s.is_active === false)) {
+      throw new Error("Serviço indisponível.");
+    }
+
+    const totalCents = services.reduce((s, x) => s + x.price_cents, 0);
+    const durationMin = services.reduce((s, x) => s + x.duration_minutes, 0);
+    if (durationMin <= 0) throw new Error("Duração inválida.");
+    const end = new Date(start.getTime() + durationMin * 60 * 1000);
+
+    // Conflito de horário verificado no servidor.
+    const { data: conflicts } = await supabaseAdmin
+      .from("appointments")
+      .select("id")
+      .eq("barber_id", data.barberId)
+      .in("status", ["pending_payment", "confirmed"])
+      .lt("start_at", end.toISOString())
+      .gt("end_at", start.toISOString());
+    if (conflicts && conflicts.length > 0) {
+      throw new Error("Este horário acabou de ser ocupado. Escolha outro.");
+    }
+
+    // Upsert do cliente — best effort: sem ele o agendamento ainda é válido.
+    const { data: client, error: clientError } = await supabaseAdmin
+      .from("clients")
+      .upsert({ name, whatsapp }, { onConflict: "whatsapp" })
+      .select("id")
+      .maybeSingle();
+    if (clientError) {
+      console.warn("[manual-booking] upsert cliente:", clientError.message);
+    }
+
+    const { data: appt, error } = await supabaseAdmin
+      .from("appointments")
+      .insert({
+        barber_id: data.barberId,
+        client_name: name,
+        client_whatsapp: whatsapp,
+        client_id: client?.id ?? null,
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        status: "confirmed",
+        total_cents: totalCents,
+      })
+      .select("id")
+      .single();
+    if (error || !appt) {
+      console.error("[manual-booking] insert agendamento:", error);
+      throw new Error(error?.message ?? "Não foi possível criar o agendamento.");
+    }
+
+    const { error: itemsError } = await supabaseAdmin.from("appointment_items").insert(
+      services.map((s) => ({
+        appointment_id: appt.id,
+        service_id: s.id,
+        price_cents: s.price_cents,
+        duration_minutes: s.duration_minutes,
+      })),
+    );
+    if (itemsError) {
+      // Rollback manual: não deixa o agendamento criado sem os serviços.
+      await supabaseAdmin.from("appointments").delete().eq("id", appt.id);
+      console.error("[manual-booking] insert itens:", itemsError);
+      throw new Error(`Não foi possível salvar os serviços do agendamento: ${itemsError.message}`);
+    }
+
+    return { id: appt.id };
   });
 
 // ============================================================
