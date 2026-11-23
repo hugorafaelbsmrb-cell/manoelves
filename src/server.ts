@@ -1,7 +1,41 @@
+import fs from "node:fs";
+import path from "node:path";
+
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+
+// O PM2 na VPS não repassa todas as variáveis do .env ao processo
+// (ex.: VAPID_*). Carrega o arquivo em runtime sem sobrescrever o que
+// já veio do ambiente. Em Vercel/Netlify o .env não existe e o catch
+// mantém o comportamento baseado apenas em process.env.
+function loadDotEnv() {
+  try {
+    const content = fs.readFileSync(path.resolve(process.cwd(), ".env"), "utf8");
+    for (const rawLine of content.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line || line.startsWith("#")) continue;
+      const eq = line.indexOf("=");
+      if (eq <= 0) continue;
+      const key = line.slice(0, eq).trim();
+      if (!key || process.env[key] !== undefined) continue;
+      let value = line.slice(eq + 1).trim();
+      if (
+        (value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'"))
+      ) {
+        value = value.slice(1, -1);
+      }
+      process.env[key] = value;
+    }
+    console.log("[env] .env carregado");
+  } catch {
+    // Sem .env no ambiente: as variáveis devem vir de process.env.
+  }
+}
+
+loadDotEnv();
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -12,7 +46,7 @@ let serverEntryPromise: Promise<ServerEntry> | undefined;
 async function getServerEntry(): Promise<ServerEntry> {
   if (!serverEntryPromise) {
     serverEntryPromise = import("@tanstack/react-start/server-entry").then(
-      (m) => ((m as { default?: ServerEntry }).default ?? (m as unknown as ServerEntry)),
+      (m) => (m as { default?: ServerEntry }).default ?? (m as unknown as ServerEntry),
     );
   }
   return serverEntryPromise;
