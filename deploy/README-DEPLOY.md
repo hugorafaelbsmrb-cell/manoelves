@@ -155,10 +155,17 @@ pm2 restart manoelves
 1. **Cron de aniversário** — no SQL editor do Studio self-hosted, rode o
    conteúdo de `vps-migration/cron-jobs.sql` trocando a URL para
    `http://IP_DA_VPS/api/public/hooks/birthday-notify`.
-2. **Mercado Pago** — atualize a URL do webhook para
+2. **Cron de lembretes da agenda** (a cada 5 min) — envia push para dono e
+   equipe às 8h (agenda do dia), 12h (conferência), 20h (resumo com valores)
+   e X minutos antes de cada agendamento:
+   ```bash
+   APP_URL="http://IP_DA_VPS:3001" bash /opt/manoelves/vps-scripts/agenda-reminders-cron.sh
+   ```
+   Horários e antecedência ficam em Configurações → Lembretes automáticos da agenda.
+3. **Mercado Pago** — atualize a URL do webhook para
    `http://IP_DA_VPS/api/public/mercadopago` (token e segredo já estão na
    tabela `integration_settings`, que migrou com os dados).
-3. Confira no app as configurações de WhatsApp (uazapi) e signage (Sighor).
+4. Confira no app as configurações de WhatsApp (uazapi) e signage (Sighor).
 
 ## Etapa 6 — Testes, backup e próximos passos
 

@@ -419,6 +419,11 @@ export type Database = {
       };
       integration_settings: {
         Row: {
+          agenda_morning_time: string;
+          agenda_noon_time: string;
+          agenda_reminders_enabled: boolean;
+          agenda_summary_time: string;
+          appointment_reminder_minutes_before: number;
           birthday_days_before: number;
           birthday_discount_pct: number;
           birthday_message_template: string;
@@ -440,6 +445,11 @@ export type Database = {
           whatsapp_token: string | null;
         };
         Insert: {
+          agenda_morning_time?: string;
+          agenda_noon_time?: string;
+          agenda_reminders_enabled?: boolean;
+          agenda_summary_time?: string;
+          appointment_reminder_minutes_before?: number;
           birthday_days_before?: number;
           birthday_discount_pct?: number;
           birthday_message_template?: string;
@@ -461,6 +471,11 @@ export type Database = {
           whatsapp_token?: string | null;
         };
         Update: {
+          agenda_morning_time?: string;
+          agenda_noon_time?: string;
+          agenda_reminders_enabled?: boolean;
+          agenda_summary_time?: string;
+          appointment_reminder_minutes_before?: number;
           birthday_days_before?: number;
           birthday_discount_pct?: number;
           birthday_message_template?: string;

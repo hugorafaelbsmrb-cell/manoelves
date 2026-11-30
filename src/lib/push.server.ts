@@ -119,6 +119,18 @@ export async function sendPushToRole(
   );
 }
 
+/** Envia para mais de um papel (ex.: dono + equipe). */
+export async function sendPushToRoles(
+  roles: Array<"owner" | "barber">,
+  payload: PushPayload,
+): Promise<number> {
+  const { data: rows } = await supabaseAdmin.from("user_roles").select("user_id").in("role", roles);
+  return sendPushToUsers(
+    (rows ?? []).map((r) => r.user_id),
+    payload,
+  );
+}
+
 function fmtDateTime(iso: string): string {
   try {
     return new Date(iso).toLocaleString("pt-BR", {
@@ -239,5 +251,120 @@ export async function notifySubscriptionCreatedByStaff(s: {
     body: `${s.clientName} · ${s.planName} (por ${s.creatorName})`,
     url: "/assinaturas",
     tag: `sub-created-${s.id}`,
+  });
+}
+
+// ---------- lembretes automáticos da agenda ----------
+
+function brlFromCents(cents: number): string {
+  return (cents / 100).toLocaleString("pt-BR", {
+    style: "currency",
+    currency: "BRL",
+  });
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** 08h — agenda do dia para dono + equipe. */
+export async function notifyAgendaMorning(a: {
+  dateKey: string;
+  activeCount: number;
+  expectedCents: number;
+  first: { time: string; clientName: string } | null;
+}): Promise<number> {
+  const body =
+    a.activeCount === 0
+      ? "Nenhum agendamento marcado para hoje."
+      : `${plural(a.activeCount, "agendamento", "agendamentos")} hoje · ${brlFromCents(a.expectedCents)}${a.first ? ` · 1º às ${a.first.time}, ${a.first.clientName}` : ""}`;
+  return sendPushToRoles(["owner", "barber"], {
+    title: "Bom dia! Agenda de hoje",
+    body,
+    url: "/agenda",
+    tag: `agenda-morning-${a.dateKey}`,
+  });
+}
+
+/** 12h — conferência dos agendamentos restantes do dia. */
+export async function notifyAgendaNoon(a: {
+  dateKey: string;
+  remainingCount: number;
+  remainingCents: number;
+  next: { time: string; clientName: string } | null;
+}): Promise<number> {
+  const body =
+    a.remainingCount === 0
+      ? "Não restam agendamentos para hoje."
+      : `${plural(a.remainingCount, "agendamento restante", "agendamentos restantes")} · ${brlFromCents(a.remainingCents)}${a.next ? ` · próximo às ${a.next.time}, ${a.next.clientName}` : ""}`;
+  return sendPushToRoles(["owner", "barber"], {
+    title: "Hora de conferir a agenda",
+    body,
+    url: "/agenda",
+    tag: `agenda-noon-${a.dateKey}`,
+  });
+}
+
+/** 20h — resumo do dia com quantidade de agendamentos e valores. */
+export async function notifyAgendaSummary(a: {
+  dateKey: string;
+  activeCount: number;
+  expectedCents: number;
+  completedCount: number;
+  completedCents: number;
+  cancelledCount: number;
+}): Promise<number> {
+  if (a.activeCount === 0) {
+    const body =
+      a.cancelledCount > 0
+        ? `Nenhum agendamento ativo · ${plural(a.cancelledCount, "não realizado", "não realizados")}`
+        : "Nenhum agendamento hoje.";
+    return sendPushToRoles(["owner", "barber"], {
+      title: "Resumo do dia",
+      body,
+      url: "/agenda",
+      tag: `agenda-summary-${a.dateKey}`,
+    });
+  }
+  const parts = [
+    plural(a.activeCount, "agendamento", "agendamentos"),
+    brlFromCents(a.expectedCents),
+  ];
+  if (a.completedCount > 0) {
+    parts.push(
+      `${a.completedCount} concluído${a.completedCount === 1 ? "" : "s"} (${brlFromCents(a.completedCents)})`,
+    );
+  }
+  if (a.cancelledCount > 0) {
+    parts.push(`${a.cancelledCount} não realizado${a.cancelledCount === 1 ? "" : "s"}`);
+  }
+  return sendPushToRoles(["owner", "barber"], {
+    title: "Resumo do dia",
+    body: parts.join(" · "),
+    url: "/agenda",
+    tag: `agenda-summary-${a.dateKey}`,
+  });
+}
+
+/** X minutos antes do horário — barbeiro responsável + dono(s). */
+export async function notifyAppointmentSoon(a: {
+  id: string;
+  startAt: string;
+  barberId: string;
+  clientName: string;
+  timeLabel: string;
+  barberName: string;
+}): Promise<number> {
+  const { data: owners } = await supabaseAdmin
+    .from("user_roles")
+    .select("user_id")
+    .eq("role", "owner");
+  const targets = [a.barberId, ...(owners ?? []).map((o) => o.user_id)];
+  return sendPushToUsers(targets, {
+    title: "Lembrete de agendamento",
+    body: `${a.timeLabel} · ${a.clientName} · ${a.barberName}`,
+    url: "/agenda",
+    // Inclui o horário na tag: remarcar o mesmo agendamento gera novo lembrete.
+    tag: `appt-soon-${a.id}-${new Date(a.startAt).getTime()}`,
   });
 }

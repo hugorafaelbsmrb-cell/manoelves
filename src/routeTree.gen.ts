@@ -35,6 +35,7 @@ import { Route as SlugAgendarRouteImport } from './routes/$slug_.agendar'
 import { Route as ApiPublicMercadopagoRouteImport } from './routes/api/public/mercadopago'
 import { Route as ApiPublicHooksMarketingSendScheduledRouteImport } from './routes/api/public/hooks/marketing-send-scheduled'
 import { Route as ApiPublicHooksBirthdayNotifyRouteImport } from './routes/api/public/hooks/birthday-notify'
+import { Route as ApiPublicHooksAgendaRemindersRouteImport } from './routes/api/public/hooks/agenda-reminders'
 import { Route as ApiPublicSignagePlaylistIdRouteImport } from './routes/api/public/signage.playlist.$id'
 
 const SignageRoute = SignageRouteImport.update({
@@ -169,6 +170,12 @@ const ApiPublicHooksBirthdayNotifyRoute =
     path: '/api/public/hooks/birthday-notify',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicHooksAgendaRemindersRoute =
+  ApiPublicHooksAgendaRemindersRouteImport.update({
+    id: '/api/public/hooks/agenda-reminders',
+    path: '/api/public/hooks/agenda-reminders',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSignagePlaylistIdRoute =
   ApiPublicSignagePlaylistIdRouteImport.update({
     id: '/api/public/signage/playlist/$id',
@@ -201,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/$slug/agendar': typeof SlugAgendarRoute
   '/signage/tv': typeof SignageTvRoute
   '/api/public/mercadopago': typeof ApiPublicMercadopagoRoute
+  '/api/public/hooks/agenda-reminders': typeof ApiPublicHooksAgendaRemindersRoute
   '/api/public/hooks/birthday-notify': typeof ApiPublicHooksBirthdayNotifyRoute
   '/api/public/hooks/marketing-send-scheduled': typeof ApiPublicHooksMarketingSendScheduledRoute
   '/api/public/signage/playlist/$id': typeof ApiPublicSignagePlaylistIdRoute
@@ -230,6 +238,7 @@ export interface FileRoutesByTo {
   '/$slug/agendar': typeof SlugAgendarRoute
   '/signage/tv': typeof SignageTvRoute
   '/api/public/mercadopago': typeof ApiPublicMercadopagoRoute
+  '/api/public/hooks/agenda-reminders': typeof ApiPublicHooksAgendaRemindersRoute
   '/api/public/hooks/birthday-notify': typeof ApiPublicHooksBirthdayNotifyRoute
   '/api/public/hooks/marketing-send-scheduled': typeof ApiPublicHooksMarketingSendScheduledRoute
   '/api/public/signage/playlist/$id': typeof ApiPublicSignagePlaylistIdRoute
@@ -260,6 +269,7 @@ export interface FileRoutesById {
   '/$slug_/agendar': typeof SlugAgendarRoute
   '/signage_/tv': typeof SignageTvRoute
   '/api/public/mercadopago': typeof ApiPublicMercadopagoRoute
+  '/api/public/hooks/agenda-reminders': typeof ApiPublicHooksAgendaRemindersRoute
   '/api/public/hooks/birthday-notify': typeof ApiPublicHooksBirthdayNotifyRoute
   '/api/public/hooks/marketing-send-scheduled': typeof ApiPublicHooksMarketingSendScheduledRoute
   '/api/public/signage/playlist/$id': typeof ApiPublicSignagePlaylistIdRoute
@@ -291,6 +301,7 @@ export interface FileRouteTypes {
     | '/$slug/agendar'
     | '/signage/tv'
     | '/api/public/mercadopago'
+    | '/api/public/hooks/agenda-reminders'
     | '/api/public/hooks/birthday-notify'
     | '/api/public/hooks/marketing-send-scheduled'
     | '/api/public/signage/playlist/$id'
@@ -320,6 +331,7 @@ export interface FileRouteTypes {
     | '/$slug/agendar'
     | '/signage/tv'
     | '/api/public/mercadopago'
+    | '/api/public/hooks/agenda-reminders'
     | '/api/public/hooks/birthday-notify'
     | '/api/public/hooks/marketing-send-scheduled'
     | '/api/public/signage/playlist/$id'
@@ -349,6 +361,7 @@ export interface FileRouteTypes {
     | '/$slug_/agendar'
     | '/signage_/tv'
     | '/api/public/mercadopago'
+    | '/api/public/hooks/agenda-reminders'
     | '/api/public/hooks/birthday-notify'
     | '/api/public/hooks/marketing-send-scheduled'
     | '/api/public/signage/playlist/$id'
@@ -379,6 +392,7 @@ export interface RootRouteChildren {
   SlugAgendarRoute: typeof SlugAgendarRoute
   SignageTvRoute: typeof SignageTvRoute
   ApiPublicMercadopagoRoute: typeof ApiPublicMercadopagoRoute
+  ApiPublicHooksAgendaRemindersRoute: typeof ApiPublicHooksAgendaRemindersRoute
   ApiPublicHooksBirthdayNotifyRoute: typeof ApiPublicHooksBirthdayNotifyRoute
   ApiPublicHooksMarketingSendScheduledRoute: typeof ApiPublicHooksMarketingSendScheduledRoute
   ApiPublicSignagePlaylistIdRoute: typeof ApiPublicSignagePlaylistIdRoute
@@ -568,6 +582,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicHooksBirthdayNotifyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/hooks/agenda-reminders': {
+      id: '/api/public/hooks/agenda-reminders'
+      path: '/api/public/hooks/agenda-reminders'
+      fullPath: '/api/public/hooks/agenda-reminders'
+      preLoaderRoute: typeof ApiPublicHooksAgendaRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/signage/playlist/$id': {
       id: '/api/public/signage/playlist/$id'
       path: '/api/public/signage/playlist/$id'
@@ -603,6 +624,7 @@ const rootRouteChildren: RootRouteChildren = {
   SlugAgendarRoute: SlugAgendarRoute,
   SignageTvRoute: SignageTvRoute,
   ApiPublicMercadopagoRoute: ApiPublicMercadopagoRoute,
+  ApiPublicHooksAgendaRemindersRoute: ApiPublicHooksAgendaRemindersRoute,
   ApiPublicHooksBirthdayNotifyRoute: ApiPublicHooksBirthdayNotifyRoute,
   ApiPublicHooksMarketingSendScheduledRoute:
     ApiPublicHooksMarketingSendScheduledRoute,

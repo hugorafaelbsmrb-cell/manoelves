@@ -35,6 +35,11 @@ export type PublicIntegrationSettings = {
   birthday_days_before: number;
   birthday_discount_pct: number;
   birthday_message_template: string;
+  agenda_reminders_enabled: boolean;
+  agenda_morning_time: string;
+  agenda_noon_time: string;
+  agenda_summary_time: string;
+  appointment_reminder_minutes_before: number;
 };
 
 export const getIntegrationSettings = createServerFn({ method: "GET" })
@@ -44,7 +49,7 @@ export const getIntegrationSettings = createServerFn({ method: "GET" })
     const { data } = await supabaseAdmin
       .from("integration_settings")
       .select(
-        "mp_access_token, mp_public_key, mp_webhook_secret, whatsapp_token, whatsapp_phone_id, sighor_api_key, uazapi_url, uazapi_token, wapi_token, wapi_instance_id, openai_api_key, birthday_notifications_enabled, birthday_days_before, birthday_discount_pct, birthday_message_template",
+        "mp_access_token, mp_public_key, mp_webhook_secret, whatsapp_token, whatsapp_phone_id, sighor_api_key, uazapi_url, uazapi_token, wapi_token, wapi_instance_id, openai_api_key, birthday_notifications_enabled, birthday_days_before, birthday_discount_pct, birthday_message_template, agenda_reminders_enabled, agenda_morning_time, agenda_noon_time, agenda_summary_time, appointment_reminder_minutes_before",
       )
       .limit(1)
       .maybeSingle();
@@ -64,6 +69,11 @@ export const getIntegrationSettings = createServerFn({ method: "GET" })
       birthday_days_before: data.birthday_days_before ?? 7,
       birthday_discount_pct: Number(data.birthday_discount_pct ?? 15),
       birthday_message_template: data.birthday_message_template ?? "",
+      agenda_reminders_enabled: data.agenda_reminders_enabled ?? true,
+      agenda_morning_time: data.agenda_morning_time ?? "08:00",
+      agenda_noon_time: data.agenda_noon_time ?? "12:00",
+      agenda_summary_time: data.agenda_summary_time ?? "20:00",
+      appointment_reminder_minutes_before: data.appointment_reminder_minutes_before ?? 60,
     };
   });
 
@@ -87,6 +97,20 @@ const saveSettingsSchema = z.object({
   birthday_days_before: z.number().int().min(0).max(60).optional(),
   birthday_discount_pct: z.number().min(0).max(100).optional(),
   birthday_message_template: z.string().max(2000).optional(),
+  agenda_reminders_enabled: z.boolean().optional(),
+  agenda_morning_time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário inválido (use HH:MM)")
+    .optional(),
+  agenda_noon_time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário inválido (use HH:MM)")
+    .optional(),
+  agenda_summary_time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Horário inválido (use HH:MM)")
+    .optional(),
+  appointment_reminder_minutes_before: z.number().int().min(5).max(720).optional(),
 });
 
 export const saveIntegrationSettings = createServerFn({ method: "POST" })
@@ -111,10 +135,7 @@ export const saveIntegrationSettings = createServerFn({ method: "POST" })
 
     let error;
     if (row?.id) {
-      ({ error } = await supabaseAdmin
-        .from("integration_settings")
-        .update(patch)
-        .eq("id", row.id));
+      ({ error } = await supabaseAdmin.from("integration_settings").update(patch).eq("id", row.id));
     } else {
       ({ error } = await supabaseAdmin.from("integration_settings").insert(patch));
     }

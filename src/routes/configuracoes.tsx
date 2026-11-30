@@ -90,6 +90,13 @@ type Birthday = {
   discountPct: number;
   template: string;
 };
+type AgendaReminders = {
+  enabled: boolean;
+  morningTime: string;
+  noonTime: string;
+  summaryTime: string;
+  minutesBefore: number;
+};
 
 function Page() {
   const { isOwner, loading } = useAuth();
@@ -113,6 +120,13 @@ function Page() {
     discountPct: 15,
     template:
       "Olá {nome}! 🎉 Seu aniversário está chegando e queremos comemorar com você! Use o cupom *ANIVER{desconto}* e ganhe {desconto}% de desconto em qualquer serviço durante o mês do seu aniversário. Agende seu horário e venha celebrar! ✂️🎂",
+  });
+  const [agendaReminders, setAgendaReminders] = useState<AgendaReminders>({
+    enabled: true,
+    morningTime: "08:00",
+    noonTime: "12:00",
+    summaryTime: "20:00",
+    minutesBefore: 60,
   });
   const [saving, setSaving] = useState(false);
   const [shopSaving, setShopSaving] = useState(false);
@@ -150,6 +164,13 @@ function Page() {
           template:
             settings.birthday_message_template ??
             "Olá {nome}! 🎉 Use o cupom *ANIVER{desconto}* para {desconto}% off no mês do seu aniversário.",
+        });
+        setAgendaReminders({
+          enabled: settings.agenda_reminders_enabled ?? true,
+          morningTime: settings.agenda_morning_time ?? "08:00",
+          noonTime: settings.agenda_noon_time ?? "12:00",
+          summaryTime: settings.agenda_summary_time ?? "20:00",
+          minutesBefore: settings.appointment_reminder_minutes_before ?? 60,
         });
       }
       if (shopRow) {
@@ -272,6 +293,11 @@ function Page() {
           birthday_days_before: bday.daysBefore,
           birthday_discount_pct: bday.discountPct,
           birthday_message_template: bday.template,
+          agenda_reminders_enabled: agendaReminders.enabled,
+          agenda_morning_time: agendaReminders.morningTime,
+          agenda_noon_time: agendaReminders.noonTime,
+          agenda_summary_time: agendaReminders.summaryTime,
+          appointment_reminder_minutes_before: agendaReminders.minutesBefore,
         },
       });
       toast.success("Configurações salvas");
@@ -413,6 +439,77 @@ function Page() {
           <p className="text-[11px] text-muted-foreground">
             Se nada chegar, feche o app e abra de novo para aparecer o pedido de permissão — e
             confira se as notificações do navegador não estão bloqueadas no Android.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Lembretes automáticos da agenda</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex items-center justify-between rounded-md border border-border p-3">
+            <div>
+              <p className="text-sm font-medium">Lembretes push da agenda</p>
+              <p className="text-xs text-muted-foreground">
+                Envia para dono e equipe a agenda do dia, a conferência do meio-dia, o resumo da
+                noite e um aviso antes de cada horário. Horários no fuso de São Paulo.
+              </p>
+            </div>
+            <Switch
+              checked={agendaReminders.enabled}
+              onCheckedChange={(v) => setAgendaReminders({ ...agendaReminders, enabled: v })}
+            />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="space-y-1.5">
+              <Label className="text-xs">Agenda do dia</Label>
+              <Input
+                type="time"
+                value={agendaReminders.morningTime}
+                onChange={(e) =>
+                  setAgendaReminders({ ...agendaReminders, morningTime: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Conferir agendamentos</Label>
+              <Input
+                type="time"
+                value={agendaReminders.noonTime}
+                onChange={(e) =>
+                  setAgendaReminders({ ...agendaReminders, noonTime: e.target.value })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Resumo do dia</Label>
+              <Input
+                type="time"
+                value={agendaReminders.summaryTime}
+                onChange={(e) =>
+                  setAgendaReminders({ ...agendaReminders, summaryTime: e.target.value })
+                }
+              />
+            </div>
+          </div>
+          <div className="space-y-1.5 sm:max-w-[260px]">
+            <Label className="text-xs">Aviso antes do horário (minutos)</Label>
+            <Input
+              type="number"
+              min={5}
+              max={720}
+              value={agendaReminders.minutesBefore}
+              onChange={(e) =>
+                setAgendaReminders({
+                  ...agendaReminders,
+                  minutesBefore: Number(e.target.value),
+                })
+              }
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Clique em Salvar para aplicar. O envio roda automaticamente a cada 5 minutos.
           </p>
         </CardContent>
       </Card>
