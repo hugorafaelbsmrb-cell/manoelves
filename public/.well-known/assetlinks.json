@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.manoelves.barbearia",
+      "sha256_cert_fingerprints": [
+        "7E:C6:B1:36:E9:20:54:60:2D:31:E9:84:D9:1E:A9:38:74:11:66:09:DA:74:39:10:6C:67:4D:C3:4E:5B:F9:68"
+      ]
+    }
+  }
+]

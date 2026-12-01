@@ -21,6 +21,9 @@ dist-ssr
 .env.*
 !.env.example
 
+# TWA / APK (keystore, senhas e artefatos de build — nunca versionar)
+twa/
+
 # Wrangler / Cloudflare
 .wrangler/
 .dev.vars
