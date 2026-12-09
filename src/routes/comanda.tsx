@@ -15,8 +15,16 @@ import { loadKnownClients, upsertClient } from "@/lib/clients";
 import { createOrderCheckout, createOrderPix } from "@/lib/payments.functions";
 import { sendOrderPixWhatsApp } from "@/lib/wapi.functions";
 
+type ComandaSearch = { client?: string; phone?: string };
+
 export const Route = createFileRoute("/comanda")({
   ssr: false,
+  // Atalho vindo da agenda: /comanda?client=Nome&phone=WhatsApp pré-carrega o
+  // cliente agendado para fechar a comanda direto no card da agenda.
+  validateSearch: (s: Record<string, unknown>): ComandaSearch => ({
+    client: typeof s.client === "string" ? s.client : undefined,
+    phone: typeof s.phone === "string" ? s.phone : undefined,
+  }),
   head: () => ({ meta: [{ title: "Comanda — Mano Elves" }] }),
   component: () => (
     <AppShell>
@@ -36,6 +44,7 @@ type Item = {
 function ComandaPage() {
   const { user, isOwner } = useAuth();
   const qc = useQueryClient();
+  const { client: qClient, phone: qPhone } = Route.useSearch();
   const [clientPick, setClientPick] = useState<ClientPick>({ name: "", phone: "" });
   const clientName = clientPick.name;
   const clientWhats = clientPick.phone;
@@ -57,6 +66,17 @@ function ComandaPage() {
   const sendPixWhatsFn = useServerFn(sendOrderPixWhatsApp);
   const [generatingLink, setGeneratingLink] = useState(false);
   const [generatingPix, setGeneratingPix] = useState(false);
+
+  // Atalho da agenda: chega com ?client=&phone= e já abre a comanda com o
+  // cliente selecionado. Se a comanda anterior foi fechada (clientPick vazio),
+  // um novo clique no mesmo cliente da agenda recarrega e limpa a tela final.
+  useEffect(() => {
+    if (!qClient) return;
+    if (clientPick.name === qClient && clientPick.phone === (qPhone ?? "")) return;
+    setClosed(null);
+    setClientPick({ name: qClient, phone: qPhone ?? "" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qClient, qPhone]);
 
   const { data: services } = useQuery({
     queryKey: ["pdv-services"],

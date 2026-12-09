@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { format, startOfDay, addDays } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -121,7 +121,13 @@ function AgendaPage() {
                   </p>
                   <StatusBadge status={a.status} />
                 </div>
-                <p className="mt-2 font-medium">{a.client_name}</p>
+                <Link
+                  to="/comanda"
+                  search={{ client: a.client_name, phone: a.client_whatsapp }}
+                  className="mt-2 block font-medium hover:text-primary hover:underline"
+                >
+                  {a.client_name}
+                </Link>
                 <p className="text-xs text-muted-foreground">
                   {a.client_whatsapp} · {barbers?.[a.barber_id] ?? "—"}
                 </p>
@@ -165,7 +171,16 @@ function AgendaPage() {
                     </td>
                     <td className="px-4 py-3 text-right font-medium">{brl(a.total_cents)}</td>
                     <td className="px-4 py-3 text-right">
-                      <StatusSelect value={a.status} onChange={(v) => updateStatus(a.id, v)} />
+                      <div className="flex items-center justify-end gap-2">
+                        <Link
+                          to="/comanda"
+                          search={{ client: a.client_name, phone: a.client_whatsapp }}
+                          className="rounded-md border border-border px-2 py-1 text-xs hover:border-foreground"
+                        >
+                          Comanda
+                        </Link>
+                        <StatusSelect value={a.status} onChange={(v) => updateStatus(a.id, v)} />
+                      </div>
                     </td>
                   </tr>
                 ))}
