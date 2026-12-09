@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NewAppointmentNotifier } from "@/components/new-appointment-notifier";
 import { PushNotificationManager } from "@/components/push-notification-manager";
+import { PixKeyNudge } from "@/components/pix-key-nudge";
 
 interface NavLink {
   to: string;
@@ -149,6 +150,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh bg-background">
       {(isOwner || isBarber) && <PushNotificationManager />}
       {isOwner && <NewAppointmentNotifier />}
+      {isOwner && <PixKeyNudge />}
       <header
         className="border-b border-border bg-sidebar"
         style={{
