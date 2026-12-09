@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Plus, Receipt, CheckCircle2, ExternalLink } from "lucide-react";
+import { Plus, Receipt, CheckCircle2, Copy } from "lucide-react";
 import { toast } from "sonner";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -12,8 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ClientCombobox, type ClientPick } from "@/components/client-combobox";
 import { loadKnownClients, upsertClient } from "@/lib/clients";
-import { createOrderCheckout, createOrderPix } from "@/lib/payments.functions";
-import { sendOrderPixWhatsApp } from "@/lib/wapi.functions";
+import { getPixKey, sendPixKeyWhatsApp } from "@/lib/pix.functions";
 
 type ComandaSearch = { client?: string; phone?: string };
 
@@ -56,15 +55,11 @@ function ComandaPage() {
     barber: number;
     total: number;
     orderId: string;
-    initPoint?: string | null;
-    pixCode?: string | null;
-    pixQr?: string | null;
+    pixKey?: string | null;
     whatsSent?: boolean;
   } | null>(null);
-  const checkoutFn = useServerFn(createOrderCheckout);
-  const pixFn = useServerFn(createOrderPix);
-  const sendPixWhatsFn = useServerFn(sendOrderPixWhatsApp);
-  const [generatingLink, setGeneratingLink] = useState(false);
+  const pixKeyFn = useServerFn(getPixKey);
+  const sendPixWhatsFn = useServerFn(sendPixKeyWhatsApp);
   const [generatingPix, setGeneratingPix] = useState(false);
 
   // Atalho da agenda: chega com ?client=&phone= e já abre a comanda com o
@@ -242,9 +237,7 @@ function ComandaPage() {
       barber: Math.round(barberAmount),
       total: subtotal,
       orderId: order.id,
-      initPoint: null as string | null,
-      pixCode: null as string | null,
-      pixQr: null as string | null,
+      pixKey: null as string | null,
       whatsSent: false,
     };
     setClosed(baseClosed);
@@ -254,46 +247,33 @@ function ComandaPage() {
     qc.invalidateQueries({ queryKey: ["pdv-products"] });
     toast.success("Comanda fechada • NFS-e emitida (simulado)");
 
-    // Fluxo automático: PIX + envio do copia-e-cola via WhatsApp
+    // Fluxo automático: PIX sem gateway — envia a CHAVE PIX cadastrada
+    // (Configurações → W-API) no WhatsApp do cliente.
     if (method === "pix") {
       setGeneratingPix(true);
       try {
-        const pix = await pixFn({ data: { orderId: order.id } });
-        let whatsSent = false;
-        if (savedWhats) {
-          try {
-            await sendPixWhatsFn({ data: { orderId: order.id } });
-            whatsSent = true;
-            toast.success("PIX enviado no WhatsApp do cliente");
-          } catch (e: any) {
-            toast.error(`WhatsApp: ${e.message ?? "falha no envio"}`);
+        const pk = await pixKeyFn();
+        if (!pk.key) {
+          toast.warning(
+            "Chave PIX não cadastrada. Cadastre em Configurações → W-API para enviar ao cliente.",
+          );
+        } else {
+          setClosed({ ...baseClosed, pixKey: pk.key });
+          if (savedWhats) {
+            try {
+              await sendPixWhatsFn({ data: { orderId: order.id } });
+              setClosed((c) => (c ? { ...c, whatsSent: true } : c));
+              toast.success("Chave PIX enviada no WhatsApp do cliente");
+            } catch (e: any) {
+              toast.error(`WhatsApp: ${e.message ?? "falha no envio"}`);
+            }
           }
         }
-        setClosed({
-          ...baseClosed,
-          pixCode: pix.pix_code,
-          pixQr: pix.qr_base64,
-          whatsSent,
-        });
       } catch (e: any) {
-        toast.error(e.message ?? "Erro ao gerar PIX");
+        toast.error(e.message ?? "Erro ao carregar chave PIX");
       } finally {
         setGeneratingPix(false);
       }
-    }
-  }
-
-  async function generatePaymentLink() {
-    if (!closed) return;
-    setGeneratingLink(true);
-    try {
-      const r = await checkoutFn({ data: { orderId: closed.orderId } });
-      setClosed({ ...closed, initPoint: r.init_point });
-      window.open(r.init_point, "_blank");
-    } catch (e: any) {
-      toast.error(e.message ?? "Erro ao gerar link");
-    } finally {
-      setGeneratingLink(false);
     }
   }
 
@@ -311,35 +291,28 @@ function ComandaPage() {
           <Row label="Dono da barbearia" value={brl(closed.owner)} />
         </div>
 
-        {generatingPix && <p className="mt-4 text-xs text-muted-foreground">Gerando PIX…</p>}
+        {generatingPix && <p className="mt-4 text-xs text-muted-foreground">Enviando PIX…</p>}
 
-        {closed.pixCode && (
+        {closed.pixKey && (
           <div className="mt-6 space-y-3 rounded-lg border border-border bg-background p-4 text-left">
             <p className="text-center text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              PIX Copia e Cola
+              Chave PIX da barbearia
             </p>
-            {closed.pixQr && (
-              <img
-                src={`data:image/png;base64,${closed.pixQr}`}
-                alt="QR Code PIX"
-                className="mx-auto h-44 w-44 rounded-md border border-border bg-white p-2"
-              />
-            )}
             <textarea
               readOnly
-              value={closed.pixCode}
-              className="h-20 w-full resize-none rounded-md border border-border bg-card p-2 font-mono text-[10px]"
+              value={closed.pixKey}
+              className="h-14 w-full resize-none rounded-md border border-border bg-card p-2 font-mono text-sm"
             />
             <Button
               size="sm"
               variant="secondary"
               className="w-full"
               onClick={() => {
-                navigator.clipboard.writeText(closed.pixCode!);
-                toast.success("Código PIX copiado");
+                navigator.clipboard.writeText(closed.pixKey!);
+                toast.success("Chave PIX copiada");
               }}
             >
-              Copiar código
+              <Copy className="mr-1 h-4 w-4" /> Copiar chave
             </Button>
             <Button
               size="sm"
@@ -349,7 +322,7 @@ function ComandaPage() {
                 try {
                   await sendPixWhatsFn({ data: { orderId: closed.orderId } });
                   setClosed({ ...closed, whatsSent: true });
-                  toast.success("PIX reenviado no WhatsApp");
+                  toast.success("Chave PIX reenviada no WhatsApp");
                 } catch (e: any) {
                   toast.error(e.message ?? "Falha ao enviar");
                 }
@@ -360,20 +333,7 @@ function ComandaPage() {
           </div>
         )}
 
-        <Button
-          className="mt-6 w-full"
-          variant="secondary"
-          onClick={generatePaymentLink}
-          disabled={generatingLink}
-        >
-          <ExternalLink className="mr-1 h-4 w-4" />
-          {closed.initPoint
-            ? "Reabrir checkout MP"
-            : generatingLink
-              ? "Gerando..."
-              : "Pagar com Mercado Pago"}
-        </Button>
-        <Button className="mt-2 w-full" onClick={() => setClosed(null)}>
+        <Button className="mt-6 w-full" onClick={() => setClosed(null)}>
           Abrir nova comanda
         </Button>
       </div>

@@ -31,6 +31,7 @@ export type PublicIntegrationSettings = {
   uazapi_configured: boolean;
   wapi_configured: boolean;
   openai_configured: boolean;
+  pix_key: string;
   birthday_notifications_enabled: boolean;
   birthday_days_before: number;
   birthday_discount_pct: number;
@@ -49,7 +50,7 @@ export const getIntegrationSettings = createServerFn({ method: "GET" })
     const { data } = await supabaseAdmin
       .from("integration_settings")
       .select(
-        "mp_access_token, mp_public_key, mp_webhook_secret, whatsapp_token, whatsapp_phone_id, sighor_api_key, uazapi_url, uazapi_token, wapi_token, wapi_instance_id, openai_api_key, birthday_notifications_enabled, birthday_days_before, birthday_discount_pct, birthday_message_template, agenda_reminders_enabled, agenda_morning_time, agenda_noon_time, agenda_summary_time, appointment_reminder_minutes_before",
+        "mp_access_token, mp_public_key, mp_webhook_secret, whatsapp_token, whatsapp_phone_id, sighor_api_key, uazapi_url, uazapi_token, wapi_token, wapi_instance_id, openai_api_key, pix_key, birthday_notifications_enabled, birthday_days_before, birthday_discount_pct, birthday_message_template, agenda_reminders_enabled, agenda_morning_time, agenda_noon_time, agenda_summary_time, appointment_reminder_minutes_before",
       )
       .limit(1)
       .maybeSingle();
@@ -65,6 +66,7 @@ export const getIntegrationSettings = createServerFn({ method: "GET" })
       uazapi_configured: Boolean(data.uazapi_url && data.uazapi_token),
       wapi_configured: Boolean(data.wapi_token && data.wapi_instance_id),
       openai_configured: Boolean(data.openai_api_key),
+      pix_key: data.pix_key ?? "",
       birthday_notifications_enabled: data.birthday_notifications_enabled ?? true,
       birthday_days_before: data.birthday_days_before ?? 7,
       birthday_discount_pct: Number(data.birthday_discount_pct ?? 15),
@@ -93,6 +95,7 @@ const saveSettingsSchema = z.object({
   wapi_token: z.string().max(500).nullable().optional(),
   wapi_instance_id: z.string().max(200).nullable().optional(),
   openai_api_key: z.string().max(500).nullable().optional(),
+  pix_key: z.string().max(200).nullable().optional(),
   birthday_notifications_enabled: z.boolean().optional(),
   birthday_days_before: z.number().int().min(0).max(60).optional(),
   birthday_discount_pct: z.number().min(0).max(100).optional(),

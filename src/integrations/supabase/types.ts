@@ -434,6 +434,7 @@ export type Database = {
           mp_public_key: string | null;
           mp_webhook_secret: string | null;
           openai_api_key: string | null;
+          pix_key: string | null;
           sighor_api_key: string | null;
           sighor_default_playlist_id: string | null;
           uazapi_token: string | null;
@@ -460,6 +461,7 @@ export type Database = {
           mp_public_key?: string | null;
           mp_webhook_secret?: string | null;
           openai_api_key?: string | null;
+          pix_key?: string | null;
           sighor_api_key?: string | null;
           sighor_default_playlist_id?: string | null;
           uazapi_token?: string | null;
@@ -486,6 +488,7 @@ export type Database = {
           mp_public_key?: string | null;
           mp_webhook_secret?: string | null;
           openai_api_key?: string | null;
+          pix_key?: string | null;
           sighor_api_key?: string | null;
           sighor_default_playlist_id?: string | null;
           uazapi_token?: string | null;

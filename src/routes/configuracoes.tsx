@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/use-auth";
 import { wapiStatus, wapiQr } from "@/lib/wapi.functions";
+import { sendPixKeyTest } from "@/lib/pix.functions";
 import { getIntegrationSettings, saveIntegrationSettings } from "@/lib/settings.functions";
 import { sendTestPush } from "@/lib/push.functions";
 import {
@@ -53,6 +54,7 @@ type Settings = {
   sighor_configured: boolean;
   wapi_configured: boolean;
   openai_configured: boolean;
+  pix_key: string;
 };
 
 const empty: Settings = {
@@ -71,6 +73,7 @@ const empty: Settings = {
   sighor_configured: false,
   wapi_configured: false,
   openai_configured: false,
+  pix_key: "",
 };
 
 type Shop = {
@@ -156,6 +159,7 @@ function Page() {
           sighor_configured: settings.sighor_configured,
           wapi_configured: settings.wapi_configured,
           openai_configured: settings.openai_configured,
+          pix_key: settings.pix_key ?? "",
         });
         setBday({
           enabled: settings.birthday_notifications_enabled ?? true,
@@ -289,6 +293,7 @@ function Page() {
           wapi_token: toValue(s.wapi_token),
           wapi_instance_id: toValue(s.wapi_instance_id),
           openai_api_key: toValue(s.openai_api_key),
+          pix_key: toValue(s.pix_key),
           birthday_notifications_enabled: bday.enabled,
           birthday_days_before: bday.daysBefore,
           birthday_discount_pct: bday.discountPct,
@@ -311,6 +316,7 @@ function Page() {
         sighor_api_key: prev.sighor_api_key === CLEAR ? "" : prev.sighor_api_key,
         wapi_token: prev.wapi_token === CLEAR ? "" : prev.wapi_token,
         openai_api_key: prev.openai_api_key === CLEAR ? "" : prev.openai_api_key,
+        pix_key: prev.pix_key === CLEAR ? "" : prev.pix_key,
       }));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao salvar");
@@ -704,6 +710,17 @@ function Page() {
             value={s.wapi_instance_id}
             onChange={(v) => setS({ ...s, wapi_instance_id: v })}
           />
+          <div className="sm:col-span-2 grid gap-4 sm:grid-cols-2">
+            <Field
+              label="Chave PIX (para envio sem gateway)"
+              placeholder="ex.: pix@manoelves.com.br, CPF ou celular"
+              value={s.pix_key}
+              onChange={(v) => setS({ ...s, pix_key: v })}
+            />
+            <div className="flex items-end">
+              <TestPixWapi />
+            </div>
+          </div>
           <div className="sm:col-span-2 flex flex-wrap items-center gap-2">
             <TestWapi />
             <QrWapi />
@@ -822,6 +839,43 @@ function QrWapi() {
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Botão exclusivo de envio de PIX da W-API: manda a chave cadastrada
+// para um número de teste e valida a mensagem que o cliente recebe.
+function TestPixWapi() {
+  const sendTest = useServerFn(sendPixKeyTest);
+  const [loading, setLoading] = useState(false);
+  const [phone, setPhone] = useState("");
+  return (
+    <div className="flex w-full items-center gap-2">
+      <Input
+        placeholder="55 DDD NÚMERO (teste)"
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        className="h-8 flex-1 text-xs"
+      />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={loading || phone.trim().length < 10}
+        onClick={async () => {
+          setLoading(true);
+          try {
+            await sendTest({ data: { phone: phone.trim() } });
+            toast.success("Chave PIX enviada! Confira o celular de teste.");
+          } catch (e) {
+            toast.error(e instanceof Error ? e.message : "Falha ao enviar PIX");
+          } finally {
+            setLoading(false);
+          }
+        }}
+      >
+        {loading ? "Enviando..." : "Enviar PIX"}
+      </Button>
+    </div>
   );
 }
 
