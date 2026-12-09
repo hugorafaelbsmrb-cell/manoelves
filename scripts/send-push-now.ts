@@ -1,6 +1,6 @@
 // Dispara na hora uma notificação push de teste para todos os dispositivos
 // com subscrição registrada (dono e equipe). Útil para validar o push.
-// Uso (na VPS): cd /opt/manoelves && bun scripts/send-push-now.ts
+// Uso (na VPS): cd /opt/manoelves && bun scripts/send-push-now.ts [pix]
 import { createClient } from "@supabase/supabase-js";
 import webpush from "web-push";
 
@@ -27,9 +27,13 @@ if (!subs || subs.length === 0) {
   process.exit(0);
 }
 
-const title = "Mano Elves — teste";
-const body = "Notificação enviada agora! Se você está vendo isto, o push está funcionando. 🔔";
-const payload = JSON.stringify({ title, body, url: "/", tag: "manual-test-now" });
+const mode = process.argv[2];
+const title = mode === "pix" ? "Cadastre sua chave PIX" : "Mano Elves — teste";
+const body =
+  mode === "pix"
+    ? "Cadastre sua chave PIX para enviar as cobranças no WhatsApp dos clientes. 💈"
+    : "Notificação enviada agora! Se você está vendo isto, o push está funcionando. 🔔";
+const payload = JSON.stringify({ title, body, url: "/", tag: mode === "pix" ? "pix-nudge-manual" : "manual-test-now" });
 
 let sent = 0;
 for (const sub of subs) {
