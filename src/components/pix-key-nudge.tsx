@@ -18,6 +18,23 @@ import { saveIntegrationSettings } from "@/lib/settings.functions";
 // fechar sem salvar, só volta a aparecer na próxima sessão (recarregar).
 const DISMISS_KEY = "manoelves-pix-nudge-dismissed";
 
+// Notificação de sistema (popup do navegador) — usa a permissão já concedida
+// pelo PushNotificationManager; em PWAs standalone cai no service worker.
+function systemNotify(title: string, body: string) {
+  try {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    const n = new Notification(title, { body, tag: "manoelves-pix" });
+    n.onclick = () => {
+      n.close();
+      window.focus();
+    };
+  } catch {
+    navigator.serviceWorker?.getRegistration?.().then((reg) =>
+      reg?.showNotification(title, { body, tag: "manoelves-pix" }),
+    );
+  }
+}
+
 export function PixKeyNudge() {
   const getKeyFn = useServerFn(getPixKey);
   const saveFn = useServerFn(saveIntegrationSettings);
@@ -30,7 +47,13 @@ export function PixKeyNudge() {
     getKeyFn()
       .then((r) => {
         // Desativa o pop-up se a chave já estiver cadastrada.
-        if (!r.key) setOpen(true);
+        if (!r.key) {
+          setOpen(true);
+          systemNotify(
+            "Mano Elves",
+            "Cadastre sua chave PIX para enviar as cobranças no WhatsApp dos clientes.",
+          );
+        }
       })
       .catch(() => {});
   }, [getKeyFn]);
@@ -48,6 +71,7 @@ export function PixKeyNudge() {
       await saveFn({ data: { pix_key: v } });
       toast.success("Chave PIX salva!");
       setOpen(false);
+      systemNotify("Mano Elves", "Chave PIX cadastrada com sucesso! ✅");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Falha ao salvar");
     } finally {
